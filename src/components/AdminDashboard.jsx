@@ -5,6 +5,7 @@ export default function AdminDashboard({ onLogout }) {
   const [aturanList, setAturanList] = useState([]);
   const [antreanVerifikasi, setAntreanVerifikasi] = useState([]);
   const [pesanPengumuman, setPesanPengumuman] = useState("");
+  const [selectedRules, setSelectedRules] = useState({});
 
   const fetchAdminData = async () => {
     const { data: rules } = await supabase
@@ -16,13 +17,39 @@ export default function AdminDashboard({ onLogout }) {
     const { data: pending } = await supabase
       .from("pengajuan_skkm")
       .select("*, profiles(nama, nim)")
-      .eq("status", "menunggu_verifikasi");
+      .eq("status", "menunggu_verifikasi")
+      .order("created_at", { ascending: true });
     if (pending) setAntreanVerifikasi(pending);
   };
 
   useEffect(() => {
     fetchAdminData();
   }, []);
+
+  // Fungsi Tolak Pengajuan
+  const handleRejectPending = async (pengajuanId) => {
+    const yakin = window.confirm(
+      "Yakin ingin menolak pengajuan sertifikat ini? Mahasiswa akan dapat mengunggah ulang file yang benar."
+    );
+    if (!yakin) return;
+
+    const { error } = await supabase
+      .from("pengajuan_skkm")
+      .update({ status: "ditolak", bobot: 0 })
+      .eq("id", pengajuanId);
+
+    if (error) {
+      alert("Gagal menolak pengajuan: " + error.message);
+    } else {
+      alert("Pengajuan telah ditolak.");
+      setSelectedRules((prev) => {
+        const copy = { ...prev };
+        delete copy[pengajuanId];
+        return copy;
+      });
+      fetchAdminData();
+    }
+  };
 
   // Upload File Peraturan Poin (Format CSV: kategori;tingkat;peran;bobot;keywords)
   const handleRuleFileUpload = async (e) => {
@@ -60,7 +87,7 @@ export default function AdminDashboard({ onLogout }) {
       });
 
       alert(
-        "File peraturan berhasil diunggah ke sistem OCR dan diumumkan ke seluruh mahasiswa!",
+        "File peraturan berhasil diunggah ke sistem OCR dan diumumkan ke seluruh mahasiswa!"
       );
       fetchAdminData();
     }
@@ -80,7 +107,7 @@ export default function AdminDashboard({ onLogout }) {
     const selectedRule = aturanList.find((r) => r.id === parseInt(ruleId, 10));
     if (!selectedRule) return;
 
-    await supabase
+    const { error } = await supabase
       .from("pengajuan_skkm")
       .update({
         kategori: selectedRule.kategori,
@@ -90,6 +117,11 @@ export default function AdminDashboard({ onLogout }) {
         status: "disetujui",
       })
       .eq("id", id);
+
+    if (error) {
+      alert("Gagal menyetujui pengajuan: " + error.message);
+      return;
+    }
 
     alert("Sertifikat berhasil diverifikasi dan poin masuk ke akun mahasiswa.");
     fetchAdminData();
@@ -103,8 +135,8 @@ export default function AdminDashboard({ onLogout }) {
         (t) =>
           t.kategori === item.kategori &&
           t.tingkat === item.tingkat &&
-          t.peran === item.peran,
-      ),
+          t.peran === item.peran
+      )
   );
 
   const groupedAturan = uniqueAturan.reduce((acc, item) => {
@@ -170,11 +202,10 @@ export default function AdminDashboard({ onLogout }) {
           </div>
         </form>
 
-        {/* 3. Antrean Verifikasi (Fallback jika Scan OCR Gagal) */}
+        {/* 3. Antrean Verifikasi (Fallback jika Scan OCR Gagal / Manipulasi Peran) */}
         <div className="p-6 bg-white border shadow-sm rounded-xl">
           <h3 className="mb-4 font-bold text-slate-800">
-            Antrean Verifikasi Sertifikat Gagal Scan OCR (
-            {antreanVerifikasi.length})
+            Antrean Verifikasi Sertifikat ({antreanVerifikasi.length})
           </h3>
           {antreanVerifikasi.length === 0 ? (
             <p className="text-sm text-slate-500">
@@ -182,55 +213,98 @@ export default function AdminDashboard({ onLogout }) {
             </p>
           ) : (
             <div className="space-y-3">
-              {antreanVerifikasi.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-col justify-between gap-4 p-4 border rounded-lg md:flex-row md:items-center"
-                >
-                  <div>
-                    <p className="text-sm font-semibold">
-                      {item.profiles?.nama} ({item.profiles?.nim})
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Teks terbaca OCR: "{item.raw_ocr_text?.slice(0, 100)}..."
-                    </p>
-                    <a
-                      href={item.file_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-blue-600 underline"
-                    >
-                      Buka File Sertifikat
-                    </a>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <select
-                      onChange={(e) => {
-                        if (e.target.value)
-                          handleApprovePending(item.id, e.target.value);
-                      }}
-                      className="max-w-xs px-3 py-2 text-sm bg-white border rounded-xl"
-                      defaultValue=""
-                    >
-                      <option value="" disabled>
-                        -- Tetapkan Kategori &amp; Setujui --
-                      </option>
-                      {Object.entries(groupedAturan).map(
-                        ([kategori, items]) => (
-                          <optgroup key={kategori} label={kategori}>
-                            {items.map((rule) => (
-                              <option key={rule.id} value={rule.id}>
-                                {rule.tingkat} — {rule.peran} ({rule.bobot}{" "}
-                                Poin)
-                              </option>
-                            ))}
-                          </optgroup>
-                        ),
+              {antreanVerifikasi.map((item) => {
+                const chosenRuleId = selectedRules[item.id] || "";
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-col justify-between gap-4 p-4 border rounded-lg md:flex-row md:items-center"
+                  >
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-slate-800">
+                        {item.profiles?.nama} ({item.profiles?.nim})
+                      </p>
+                      {item.kategori && (
+                        <p className="text-xs font-medium text-amber-700">
+                          Klaim Mahasiswa: {item.kategori} — {item.tingkat} (
+                          {item.peran} / {item.bobot} Poin)
+                        </p>
                       )}
-                    </select>
+                      <p className="text-xs text-slate-500">
+                        Teks terbaca OCR: "{item.raw_ocr_text?.slice(0, 100)}
+                        ..."
+                      </p>
+                      <a
+                        href={item.file_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block text-xs font-medium text-blue-600 underline"
+                      >
+                        Buka File Sertifikat
+                      </a>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={chosenRuleId}
+                        onChange={(e) =>
+                          setSelectedRules((prev) => ({
+                            ...prev,
+                            [item.id]: e.target.value,
+                          }))
+                        }
+                        className="max-w-xs px-3 py-2 text-sm bg-white border rounded-xl"
+                      >
+                        <option value="" disabled>
+                          -- Pilih Kategori &amp; Peran --
+                        </option>
+                        {Object.entries(groupedAturan).map(
+                          ([kategori, items]) => (
+                            <optgroup key={kategori} label={kategori}>
+                              {items.map((rule) => (
+                                <option key={rule.id} value={rule.id}>
+                                  {rule.tingkat} — {rule.peran} ({rule.bobot}{" "}
+                                  Poin)
+                                </option>
+                              ))}
+                            </optgroup>
+                          )
+                        )}
+                      </select>
+
+                      <button
+                        type="button"
+                        disabled={!chosenRuleId}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "Pastikan kategori dan peran sudah sesuai dengan file sertifikat. Setujui pengajuan ini?"
+                            )
+                          ) {
+                            handleApprovePending(item.id, chosenRuleId);
+                            setSelectedRules((prev) => {
+                              const copy = { ...prev };
+                              delete copy[item.id];
+                              return copy;
+                            });
+                          }
+                        }}
+                        className="px-4 py-2 text-sm font-semibold text-white transition rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Setujui
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRejectPending(item.id)}
+                        className="px-3 py-2 text-sm font-semibold text-red-700 transition bg-red-100 rounded-xl hover:bg-red-200"
+                      >
+                        Tolak
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -1,10 +1,25 @@
-import { useState, useEffect, useRef } from 'react';
-import { supabase } from '../supabaseClient';
-import { extractTextFromImage, extractTextFromPDF, matchOcrWithRules } from '../utils/ocrEngine';
-import { Camera, FileUp, Calculator, FolderOpen, Bell, CheckCircle, Clock, AlertCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { useState, useEffect, useRef } from "react";
+import { supabase } from "../supabaseClient";
+import {
+  extractTextFromImage,
+  extractTextFromPDF,
+  matchOcrWithRules,
+} from "../utils/ocrEngine";
+import {
+  Camera,
+  FileUp,
+  Calculator,
+  FolderOpen,
+  Bell,
+  CheckCircle,
+  Clock,
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 
 export default function MahasiswaDashboard({ profile, onLogout }) {
-  const [activeTab, setActiveTab] = useState('hero'); // 'hero' | 'arsip'
+  const [activeTab, setActiveTab] = useState("hero"); // 'hero' | 'arsip'
   const [activeTool, setActiveTool] = useState(null); // 'scan' | 'pdf' | 'manual'
   const [aturanList, setAturanList] = useState([]);
   const [pengajuanList, setPengajuanList] = useState([]);
@@ -18,17 +33,20 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
   const [cameraActive, setCameraActive] = useState(false);
 
   // State Kalkulator Manual
-  const [manualKegiatan, setManualKegiatan] = useState('');
-  const [manualKategori, setManualKategori] = useState('');
-  const [manualTingkat, setManualTingkat] = useState('');
-  const [manualPeran, setManualPeran] = useState('');
+  const [manualKegiatan, setManualKegiatan] = useState("");
+  const [manualKategori, setManualKategori] = useState("");
+  const [manualTingkat, setManualTingkat] = useState("");
+  const [manualPeran, setManualPeran] = useState("");
   const [manualFile, setManualFile] = useState(null);
 
   const TARGET_SKKM = 28;
 
   // Fetch data awal
   const fetchAllData = async () => {
-    const { data: rules } = await supabase.from('aturan_skkm').select('*').order('id');
+    const { data: rules } = await supabase
+      .from("aturan_skkm")
+      .select("*")
+      .order("id");
     if (rules) {
       const uniqueRules = rules.filter(
         (item, index, self) =>
@@ -37,26 +55,26 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
             (t) =>
               t.kategori === item.kategori &&
               t.tingkat === item.tingkat &&
-              t.peran === item.peran
-          )
+              t.peran === item.peran,
+          ),
       );
       setAturanList(uniqueRules);
     }
 
     const { data: submissions } = await supabase
-      .from('pengajuan_skkm')
-      .select('*')
-      .eq('user_id', profile.id)
-      .order('created_at', { ascending: false });
+      .from("pengajuan_skkm")
+      .select("*")
+      .eq("user_id", profile.id)
+      .order("created_at", { ascending: false });
     if (submissions) setPengajuanList(submissions);
   };
 
   // Background Polling Pengumuman Peraturan setiap 15 detik
   const fetchAnnouncementOnly = async () => {
     const { data } = await supabase
-      .from('pengumuman_aturan')
-      .select('*')
-      .order('created_at', { ascending: false })
+      .from("pengumuman_aturan")
+      .select("*")
+      .order("created_at", { ascending: false })
       .limit(1);
     if (data && data.length > 0) {
       setLatestAnnouncement(data[0]);
@@ -70,45 +88,72 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
     return () => clearInterval(interval);
   }, []);
 
-  // Fungsi Pengecekan Duplikat File Sertifikat
+  // Fungsi Pengecekan Duplikat File Sertifikat (Mengabaikan pengajuan yang berstatus 'ditolak')
   const isDuplicateFile = (file) => {
     if (!file || !file.name) return false;
-    const cleanFileName = file.name.replace(/\.[^/.]+$/, '').trim().toLowerCase();
+    const cleanFileName = file.name
+      .replace(/\.[^/.]+$/, "")
+      .trim()
+      .toLowerCase();
 
-    return pengajuanList.some((item) => {
-      const existingName = (item.nama_kegiatan || '').trim().toLowerCase();
-      const existingUrl = decodeURIComponent(item.file_url || '').toLowerCase();
-      return (
-        existingName === cleanFileName ||
-        existingUrl.includes(cleanFileName.replace(/\s+/g, '_')) ||
-        existingUrl.includes(file.name.toLowerCase())
+    return pengajuanList
+      .filter((item) => item.status !== "ditolak")
+      .some((item) => {
+        const existingName = (item.nama_kegiatan || "").trim().toLowerCase();
+        const existingUrl = decodeURIComponent(
+          item.file_url || "",
+        ).toLowerCase();
+        return (
+          existingName === cleanFileName ||
+          existingUrl.includes(cleanFileName.replace(/\s+/g, "_")) ||
+          existingUrl.includes(file.name.toLowerCase())
+        );
+      });
+  };
+
+  // Fungsi Pengecekan Duplikat Teks Hasil OCR (Mengabaikan pengajuan yang berstatus 'ditolak')
+  const isDuplicateOcrText = (rawText) => {
+    if (!rawText || rawText.trim().length <= 30) return false;
+    const normalizedNew = rawText.trim().toLowerCase();
+
+    return pengajuanList
+      .filter((item) => item.status !== "ditolak")
+      .some(
+        (item) =>
+          item.raw_ocr_text &&
+          item.raw_ocr_text.trim().toLowerCase() === normalizedNew,
       );
-    });
   };
 
   // Upload file ke Supabase Storage (Arsip > Document)
   const uploadToArsipStorage = async (file, fileNamePrefix) => {
-    const ext = file.name ? file.name.split('.').pop() : 'jpg';
+    const ext = file.name ? file.name.split(".").pop() : "jpg";
     const safeName = file.name
-      ? file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_')
+      ? file.name.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_")
       : fileNamePrefix;
     const filePath = `${profile.nim}/${fileNamePrefix}_${safeName}_${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from('sertifikat_arsip').upload(filePath, file);
+    const { error } = await supabase.storage
+      .from("sertifikat_arsip")
+      .upload(filePath, file);
     if (error) throw error;
 
-    const { data } = supabase.storage.from('sertifikat_arsip').getPublicUrl(filePath);
+    const { data } = supabase.storage
+      .from("sertifikat_arsip")
+      .getPublicUrl(filePath);
     return data.publicUrl;
   };
 
   // --- OPSI 1: SCAN KAMERA + OCR ---
   const startCamera = async () => {
-    setActiveTool('scan');
+    setActiveTool("scan");
     setCameraActive(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+      });
       if (videoRef.current) videoRef.current.srcObject = stream;
     } catch (err) {
-      alert('Izin kamera ditolak atau tidak tersedia: ' + err.message);
+      alert("Izin kamera ditolak atau tidak tersedia: " + err.message);
       setCameraActive(false);
     }
   };
@@ -120,7 +165,7 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
     const canvas = canvasRef.current;
     canvas.width = videoRef.current.videoWidth;
     canvas.height = videoRef.current.videoHeight;
-    canvas.getContext('2d').drawImage(videoRef.current, 0, 0);
+    canvas.getContext("2d").drawImage(videoRef.current, 0, 0);
 
     const stream = videoRef.current.srcObject;
     stream?.getTracks().forEach((track) => track.stop());
@@ -128,58 +173,60 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
 
     canvas.toBlob(async (blob) => {
       try {
-        const file = new File([blob], 'scan_sertifikat.jpg', { type: 'image/jpeg' });
+        const file = new File([blob], "scan_sertifikat.jpg", {
+          type: "image/jpeg",
+        });
         const rawText = await extractTextFromImage(file);
 
-        // Cek duplikat isi teks hasil scan agar sertifikat fisik yang sama tidak discan dua kali
-        const isDuplicateText = pengajuanList.some(
-          (item) =>
-            item.raw_ocr_text &&
-            rawText.trim().length > 30 &&
-            item.raw_ocr_text.trim().toLowerCase() === rawText.trim().toLowerCase()
-        );
-        if (isDuplicateText) {
-          alert('Ditolak: Anda sudah pernah mengupload atau memindai sertifikat ini sebelumnya!');
+        // Cek duplikat isi teks hasil scan (mengabaikan yang statusnya 'ditolak')
+        if (isDuplicateOcrText(rawText)) {
+          alert(
+            "Ditolak: Anda sudah pernah mengupload atau memindai sertifikat ini sebelumnya!",
+          );
           setProcessing(false);
           return;
         }
 
-        const fileUrl = await uploadToArsipStorage(file, 'scan');
+        const fileUrl = await uploadToArsipStorage(file, "scan");
         const matchedRule = matchOcrWithRules(rawText, aturanList);
 
         if (matchedRule) {
-          await supabase.from('pengajuan_skkm').insert({
+          await supabase.from("pengajuan_skkm").insert({
             user_id: profile.id,
             nama_kegiatan: `Hasil Scan: ${matchedRule.kategori}`,
             kategori: matchedRule.kategori,
             tingkat: matchedRule.tingkat,
             peran: matchedRule.peran,
             bobot: matchedRule.bobot,
-            metode_input: 'scan',
+            metode_input: "scan",
             file_url: fileUrl,
             raw_ocr_text: rawText,
-            status: 'disetujui',
+            status: "disetujui",
           });
-          alert(`Scan Berhasil! Terdeteksi: ${matchedRule.kategori} (${matchedRule.bobot} Poin) & tersimpan di Arsip.`);
+          alert(
+            `Scan Berhasil! Terdeteksi: ${matchedRule.kategori} (${matchedRule.bobot} Poin) & tersimpan di Arsip.`,
+          );
         } else {
-          await supabase.from('pengajuan_skkm').insert({
+          await supabase.from("pengajuan_skkm").insert({
             user_id: profile.id,
-            nama_kegiatan: 'Sertifikat Scan (Perlu Verifikasi)',
-            metode_input: 'scan',
+            nama_kegiatan: "Sertifikat Scan (Perlu Verifikasi)",
+            metode_input: "scan",
             file_url: fileUrl,
             raw_ocr_text: rawText,
-            status: 'menunggu_verifikasi',
+            status: "menunggu_verifikasi",
           });
-          alert('Pola sertifikat belum terbaca otomatis oleh OCR. Dokumen telah dikirim ke Verifikator untuk pengecekan manual.');
+          alert(
+            "Pola sertifikat belum terbaca otomatis oleh OCR. Dokumen telah dikirim ke Verifikator untuk pengecekan manual.",
+          );
         }
         fetchAllData();
         setActiveTool(null);
       } catch (err) {
-        alert('Error saat memproses scan: ' + err.message);
+        alert("Error saat memproses scan: " + err.message);
       } finally {
         setProcessing(false);
       }
-    }, 'image/jpeg');
+    }, "image/jpeg");
   };
 
   // --- OPSI 2: UPLOAD FILE PDF + OCR ---
@@ -187,16 +234,18 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
     const file = e.target.files[0];
     if (!file) return;
 
-    if (file.type !== 'application/pdf') {
-      alert('Format file wajib PDF! Silakan konversi sertifikat Anda ke PDF terlebih dahulu.');
-      e.target.value = '';
+    if (file.type !== "application/pdf") {
+      alert(
+        "Format file wajib PDF! Silakan konversi sertifikat Anda ke PDF terlebih dahulu.",
+      );
+      e.target.value = "";
       return;
     }
 
-    // Tolak jika file yang sama sudah pernah diupload
+    // Tolak jika file yang sama sudah pernah diupload (kecuali berstatus 'ditolak')
     if (isDuplicateFile(file)) {
-      alert('Ditolak: Anda sudah pernah mengupload file ini sebelumnya!');
-      e.target.value = '';
+      alert("Ditolak: Anda sudah pernah mengupload file ini sebelumnya!");
+      e.target.value = "";
       return;
     }
 
@@ -205,141 +254,236 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
       const rawText = await extractTextFromPDF(file);
 
       // Cek juga isi teks PDF jika file direname tapi isinya persis sama
-      const isDuplicateContent = pengajuanList.some(
-        (item) =>
-          item.raw_ocr_text &&
-          rawText.trim().length > 30 &&
-          item.raw_ocr_text.trim().toLowerCase() === rawText.trim().toLowerCase()
-      );
-      if (isDuplicateContent) {
-        alert('Ditolak: Isi sertifikat PDF ini sudah pernah Anda upload sebelumnya!');
-        e.target.value = '';
+      if (isDuplicateOcrText(rawText)) {
+        alert(
+          "Ditolak: Isi sertifikat PDF ini sudah pernah Anda upload sebelumnya!",
+        );
+        e.target.value = "";
         setProcessing(false);
         return;
       }
 
-      const fileUrl = await uploadToArsipStorage(file, 'pdf');
+      const fileUrl = await uploadToArsipStorage(file, "pdf");
       const matchedRule = matchOcrWithRules(rawText, aturanList);
 
       if (matchedRule) {
-        await supabase.from('pengajuan_skkm').insert({
+        await supabase.from("pengajuan_skkm").insert({
           user_id: profile.id,
-          nama_kegiatan: file.name.replace('.pdf', ''),
+          nama_kegiatan: file.name.replace(".pdf", ""),
           kategori: matchedRule.kategori,
           tingkat: matchedRule.tingkat,
           peran: matchedRule.peran,
           bobot: matchedRule.bobot,
-          metode_input: 'upload_pdf',
+          metode_input: "upload_pdf",
           file_url: fileUrl,
           raw_ocr_text: rawText,
-          status: 'disetujui',
+          status: "disetujui",
         });
-        alert(`PDF Berhasil Dipindai! Kategori: ${matchedRule.kategori} (+${matchedRule.bobot} Poin).`);
+        alert(
+          `PDF Berhasil Dipindai! Kategori: ${matchedRule.kategori} (+${matchedRule.bobot} Poin).`,
+        );
       } else {
-        await supabase.from('pengajuan_skkm').insert({
+        await supabase.from("pengajuan_skkm").insert({
           user_id: profile.id,
-          nama_kegiatan: file.name.replace('.pdf', ''),
-          metode_input: 'upload_pdf',
+          nama_kegiatan: file.name.replace(".pdf", ""),
+          metode_input: "upload_pdf",
           file_url: fileUrl,
           raw_ocr_text: rawText,
-          status: 'menunggu_verifikasi',
+          status: "menunggu_verifikasi",
         });
-        alert('Teks PDF tidak cocok dengan pola otomatis. File diteruskan ke Verifikator & disimpan di Arsip.');
+        alert(
+          "Teks PDF tidak cocok dengan pola otomatis. File diteruskan ke Verifikator & disimpan di Arsip.",
+        );
       }
       fetchAllData();
       setActiveTool(null);
     } catch (err) {
-      alert('Gagal memproses PDF: ' + err.message);
+      alert("Gagal memproses PDF: " + err.message);
     } finally {
       setProcessing(false);
-      e.target.value = '';
+      e.target.value = "";
     }
   };
 
   // --- OPSI 3: KALKULATOR MANUAL + VALIDASI FILE SERTIFIKAT ---
   const uniqueKategori = [...new Set(aturanList.map((a) => a.kategori))];
-  const filteredTingkat = [...new Set(aturanList.filter((a) => a.kategori === manualKategori).map((a) => a.tingkat))];
-  const filteredPeran = aturanList.filter((a) => a.kategori === manualKategori && a.tingkat === manualTingkat);
+  const filteredTingkat = [
+    ...new Set(
+      aturanList
+        .filter((a) => a.kategori === manualKategori)
+        .map((a) => a.tingkat),
+    ),
+  ];
+  const filteredPeran = aturanList
+    .filter((a) => a.kategori === manualKategori && a.tingkat === manualTingkat)
+    .sort((a, b) => b.bobot - a.bobot);
   const selectedRuleManual = filteredPeran.find((a) => a.peran === manualPeran);
 
   const handleManualSubmit = async (e) => {
     e.preventDefault();
     if (!selectedRuleManual || !manualFile) {
-      alert('Lengkapi pilihan kategori/tingkat/peran dan wajib lampirkan file sertifikat asli!');
+      alert(
+        "Lengkapi pilihan kategori/tingkat/peran dan wajib lampirkan file sertifikat asli!",
+      );
       return;
     }
 
-    // Tolak jika file yang sama sudah pernah diupload
+    // 1. Tolak jika file yang sama sudah pernah diupload (kecuali berstatus 'ditolak')
     if (isDuplicateFile(manualFile)) {
-      alert('Ditolak: Anda sudah pernah mengupload file ini sebelumnya!');
+      alert("Ditolak: Anda sudah pernah mengupload file ini sebelumnya!");
       return;
     }
 
     setProcessing(true);
     try {
       if (manualFile.size < 5000) {
-        alert('Validasi Gagal: File sertifikat tidak valid atau rusak. Silakan input ulang dengan file asli.');
+        alert(
+          "Validasi Gagal: File sertifikat tidak valid atau rusak. Silakan input ulang dengan file asli.",
+        );
         setProcessing(false);
         return;
       }
 
-      const fileUrl = await uploadToArsipStorage(manualFile, 'manual');
+      // 2. Ekstrak teks asli dari file sertifikat (PDF atau Gambar) dengan OCR
+      const rawText =
+        manualFile.type === "application/pdf"
+          ? await extractTextFromPDF(manualFile)
+          : await extractTextFromImage(manualFile);
 
-      await supabase.from('pengajuan_skkm').insert({
-        user_id: profile.id,
-        nama_kegiatan: manualKegiatan,
-        kategori: selectedRuleManual.kategori,
-        tingkat: selectedRuleManual.tingkat,
-        peran: selectedRuleManual.peran,
-        bobot: selectedRuleManual.bobot,
-        metode_input: 'manual',
-        file_url: fileUrl,
-        status: 'disetujui',
-      });
+      const lowerText = rawText.toLowerCase();
 
-      alert(`Validasi Berhasil! Total Poin Ditambahkan: +${selectedRuleManual.bobot} Poin. Data disimpan ke Arsip > Document.`);
-      setManualKegiatan('');
-      setManualKategori('');
-      setManualTingkat('');
-      setManualPeran('');
+      // 3. Cek duplikat isi sertifikat (kecuali berstatus 'ditolak')
+      if (isDuplicateOcrText(rawText)) {
+        alert(
+          "Ditolak: Isi sertifikat ini sudah pernah Anda upload sebelumnya!",
+        );
+        setProcessing(false);
+        return;
+      }
+
+      // 4. Validasi Anti-Sabotase: Cocokkan peran yang dipilih dengan teks asli sertifikat
+      const selectedRoleLower = selectedRuleManual.peran.toLowerCase();
+      const roleKeywords = selectedRoleLower
+        .split(/[\s/()]+/)
+        .filter((word) => word.length > 2 && word !== "dan" && word !== "atau");
+
+      const isRoleMatched = roleKeywords.some((keyword) =>
+        lowerText.includes(keyword),
+      );
+
+      // Deteksi indikasi manipulasi jika memilih jabatan tinggi tapi tertulis "peserta"
+      const claimsHighRole =
+        selectedRoleLower.includes("ketua") ||
+        selectedRoleLower.includes("juara") ||
+        selectedRoleLower.includes("narasumber") ||
+        selectedRoleLower.includes("pemateri") ||
+        selectedRoleLower.includes("penyaji");
+      const isActuallyParticipant =
+        lowerText.includes("peserta") && !lowerText.includes("ketua");
+
+      const fileUrl = await uploadToArsipStorage(manualFile, "manual");
+
+      if (!isRoleMatched || (claimsHighRole && isActuallyParticipant)) {
+        // Jangan langsung beri poin! Masukkan ke antrean verifikasi manual Admin
+        await supabase.from("pengajuan_skkm").insert({
+          user_id: profile.id,
+          nama_kegiatan: manualKegiatan,
+          kategori: selectedRuleManual.kategori,
+          tingkat: selectedRuleManual.tingkat,
+          peran: selectedRuleManual.peran,
+          bobot: selectedRuleManual.bobot,
+          metode_input: "manual",
+          file_url: fileUrl,
+          raw_ocr_text: rawText,
+          status: "menunggu_verifikasi",
+        });
+
+        alert(
+          `Peringatan Validasi: Peran "${selectedRuleManual.peran}" tidak terdeteksi cocok pada isi sertifikat! ` +
+            `Poin belum ditambahkan dan dokumen diteruskan ke Verifikator/Admin untuk pemeriksaan manual.`,
+        );
+      } else {
+        // Cocok dengan isi sertifikat -> Langsung setujui & tambah poin
+        await supabase.from("pengajuan_skkm").insert({
+          user_id: profile.id,
+          nama_kegiatan: manualKegiatan,
+          kategori: selectedRuleManual.kategori,
+          tingkat: selectedRuleManual.tingkat,
+          peran: selectedRuleManual.peran,
+          bobot: selectedRuleManual.bobot,
+          metode_input: "manual",
+          file_url: fileUrl,
+          raw_ocr_text: rawText,
+          status: "disetujui",
+        });
+
+        alert(
+          `Validasi OCR Berhasil! Peran "${selectedRuleManual.peran}" terverifikasi pada sertifikat. ` +
+            `Total Poin Ditambahkan: +${selectedRuleManual.bobot} Poin.`,
+        );
+      }
+
+      setManualKegiatan("");
+      setManualKategori("");
+      setManualTingkat("");
+      setManualPeran("");
       setManualFile(null);
       setActiveTool(null);
       fetchAllData();
     } catch (err) {
-      alert('Gagal menyimpan data manual: ' + err.message);
+      alert("Gagal memvalidasi data manual: " + err.message);
     } finally {
       setProcessing(false);
     }
   };
 
   const totalPoin = pengajuanList
-    .filter((item) => item.status === 'disetujui')
+    .filter((item) => item.status === "disetujui")
     .reduce((sum, item) => sum + item.bobot, 0);
 
   return (
     <div className="min-h-screen bg-slate-50">
-      {/* Navbar */}
-      <nav className="flex items-center justify-between px-6 py-4 text-white bg-slate-900">
-        <div>
-          <span className="text-lg font-bold">TrackPNB</span>
-          <span className="ml-3 text-xs bg-blue-600 px-2 py-0.5 rounded">
+      {/* Navbar dengan Logo TrackPNB */}
+      <nav className="flex items-center justify-between px-6 py-3.5 text-white bg-slate-900">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 overflow-hidden rounded-lg flex items-center justify-center shrink-0">
+            <img
+              src="/logo track pnb.jpeg"
+              alt="Logo TrackPNB"
+              className="object-cover w-full h-full scale-150 mix-blend-lighten"
+            />
+          </div>
+          <span className="text-xl font-bold tracking-tight">TrackPNB</span>
+          <span className="ml-1 text-xs bg-blue-600 px-2.5 py-0.5 rounded-md font-medium">
             {profile.nama} ({profile.nim})
           </span>
         </div>
+
         <div className="flex items-center gap-4">
           <button
-            onClick={() => setActiveTab('hero')}
-            className={`text-sm ${activeTab === 'hero' ? 'text-blue-400 font-semibold' : 'text-slate-300'}`}
+            onClick={() => setActiveTab("hero")}
+            className={`text-sm ${
+              activeTab === "hero"
+                ? "text-blue-400 font-semibold"
+                : "text-slate-300 hover:text-white"
+            }`}
           >
             Dashboard
           </button>
           <button
-            onClick={() => setActiveTab('arsip')}
-            className={`text-sm flex items-center gap-1 ${activeTab === 'arsip' ? 'text-blue-400 font-semibold' : 'text-slate-300'}`}
+            onClick={() => setActiveTab("arsip")}
+            className={`text-sm flex items-center gap-1 ${
+              activeTab === "arsip"
+                ? "text-blue-400 font-semibold"
+                : "text-slate-300 hover:text-white"
+            }`}
           >
             <FolderOpen className="w-4 h-4" /> Arsip &gt; Document
           </button>
-          <button onClick={onLogout} className="text-xs bg-red-600 px-3 py-1.5 rounded hover:bg-red-700">
+          <button
+            onClick={onLogout}
+            className="text-xs bg-red-600 px-3 py-1.5 rounded hover:bg-red-700 font-medium"
+          >
             Keluar
           </button>
         </div>
@@ -353,8 +497,10 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
               <div className="flex items-center gap-2.5 min-w-0">
                 <Bell className="w-4 h-4 text-amber-600 shrink-0" />
                 <p className="font-medium truncate">
-                  <span className="font-bold text-amber-800">Info Pedoman SKKM: </span>
-                  {latestAnnouncement.pesan.split('\n')[0]}
+                  <span className="font-bold text-amber-800">
+                    Info Pedoman SKKM:{" "}
+                  </span>
+                  {latestAnnouncement.pesan.split("\n")[0]}
                 </p>
               </div>
               <button
@@ -391,11 +537,13 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
               {profile.jurusan} — {profile.prodi}
             </p>
             <h2 className="mt-1 text-2xl font-bold text-slate-800">
-              Total Poin Terkumpul: <span className="text-blue-600">{totalPoin}</span> / {TARGET_SKKM} Poin
+              Total Poin Terkumpul:{" "}
+              <span className="text-blue-600">{totalPoin}</span> / {TARGET_SKKM}{" "}
+              Poin
             </h2>
             <p className="mt-1 text-sm text-slate-500">
               {totalPoin >= TARGET_SKKM
-                ? 'Selamat! Target poin minimal SKKM sudah terpenuhi.'
+                ? "Selamat! Target poin minimal SKKM sudah terpenuhi."
                 : `Kekurangan ${TARGET_SKKM - totalPoin} poin lagi untuk memenuhi syarat kelulusan.`}
             </p>
           </div>
@@ -403,76 +551,99 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
             <div className="w-full h-3 rounded-full bg-slate-200">
               <div
                 className="h-3 transition-all bg-blue-600 rounded-full"
-                style={{ width: `${Math.min((totalPoin / TARGET_SKKM) * 100, 100)}%` }}
+                style={{
+                  width: `${Math.min((totalPoin / TARGET_SKKM) * 100, 100)}%`,
+                }}
               ></div>
             </div>
           </div>
         </div>
 
-        {activeTab === 'hero' ? (
+        {activeTab === "hero" ? (
           <>
             {/* HERO MENU: 3 OPSI UTAMA */}
-            <h3 className="mb-3 text-lg font-bold text-slate-800">Pilih Metode Input Sertifikat SKKM</h3>
+            <h3 className="mb-3 text-lg font-bold text-slate-800">
+              Pilih Metode Input Sertifikat SKKM
+            </h3>
             <div className="grid grid-cols-1 gap-4 mb-8 md:grid-cols-3">
               <button
                 onClick={startCamera}
                 className="p-6 text-left transition bg-white border-2 border-transparent shadow-sm hover:border-blue-600 rounded-xl"
               >
                 <Camera className="w-8 h-8 mb-3 text-blue-600" />
-                <h4 className="font-bold text-slate-800">1. Scan Kamera (OCR)</h4>
+                <h4 className="font-bold text-slate-800">
+                  1. Scan Kamera (OCR)
+                </h4>
                 <p className="mt-1 text-xs text-slate-500">
-                  Foto sertifikat fisik secara langsung untuk dibaca otomatis oleh sistem OCR.
+                  Foto sertifikat fisik secara langsung untuk dibaca otomatis
+                  oleh sistem OCR.
                 </p>
               </button>
 
               <button
-                onClick={() => setActiveTool('pdf')}
+                onClick={() => setActiveTool("pdf")}
                 className="p-6 text-left transition bg-white border-2 border-transparent shadow-sm hover:border-emerald-600 rounded-xl"
               >
                 <FileUp className="w-8 h-8 mb-3 text-emerald-600" />
                 <h4 className="font-bold text-slate-800">2. Upload File PDF</h4>
                 <p className="mt-1 text-xs text-slate-500">
-                  Unggah e-sertifikat format PDF untuk ekstraksi poin otomatis &amp; simpan ke arsip.
+                  Unggah e-sertifikat format PDF untuk ekstraksi poin otomatis
+                  &amp; simpan ke arsip.
                 </p>
               </button>
 
               <button
-                onClick={() => setActiveTool('manual')}
+                onClick={() => setActiveTool("manual")}
                 className="p-6 text-left transition bg-white border-2 border-transparent shadow-sm hover:border-purple-600 rounded-xl"
               >
                 <Calculator className="w-8 h-8 mb-3 text-purple-600" />
-                <h4 className="font-bold text-slate-800">3. Kalkulator Manual</h4>
+                <h4 className="font-bold text-slate-800">
+                  3. Kalkulator Manual
+                </h4>
                 <p className="mt-1 text-xs text-slate-500">
-                  Pilih kategori, tingkat, dan peran secara manual disertai unggah file sertifikat asli.
+                  Pilih kategori, tingkat, dan peran secara manual disertai
+                  unggah file sertifikat asli.
                 </p>
               </button>
             </div>
 
             {/* AREA KERJA SESUAI OPSI HERO YANG DIPILIH */}
-            {activeTool === 'scan' && (
+            {activeTool === "scan" && (
               <div className="p-6 mb-6 bg-white border shadow rounded-xl">
-                <h4 className="mb-3 font-bold text-slate-800">Kamera Pemindai Sertifikat</h4>
+                <h4 className="mb-3 font-bold text-slate-800">
+                  Kamera Pemindai Sertifikat
+                </h4>
                 {cameraActive && (
                   <div className="space-y-4">
-                    <video ref={videoRef} autoPlay playsInline className="w-full bg-black rounded-lg max-h-80" />
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      className="w-full bg-black rounded-lg max-h-80"
+                    />
                     <canvas ref={canvasRef} className="hidden" />
                     <button
                       onClick={captureAndProcessScan}
                       disabled={processing}
                       className="bg-blue-600 text-white px-5 py-2.5 rounded-lg font-semibold text-sm"
                     >
-                      {processing ? 'Memindai Teks OCR...' : 'Ambil Foto & Hitung Poin'}
+                      {processing
+                        ? "Memindai Teks OCR..."
+                        : "Ambil Foto & Hitung Poin"}
                     </button>
                   </div>
                 )}
               </div>
             )}
 
-            {activeTool === 'pdf' && (
+            {activeTool === "pdf" && (
               <div className="p-6 mb-6 bg-white border shadow rounded-xl">
-                <h4 className="mb-2 font-bold text-slate-800">Upload Sertifikat (Wajib Format PDF)</h4>
+                <h4 className="mb-2 font-bold text-slate-800">
+                  Upload Sertifikat (Wajib Format PDF)
+                </h4>
                 <p className="mb-4 text-xs text-slate-500">
-                  Jika sertifikat masih berbentuk gambar (JPG/PNG), silakan konversi ke PDF terlebih dahulu.
+                  Jika sertifikat masih berbentuk gambar (JPG/PNG), silakan
+                  konversi ke PDF terlebih dahulu.
                 </p>
                 <input
                   type="file"
@@ -481,15 +652,26 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                   onChange={handlePdfUpload}
                   className="block w-full text-sm font-semibold text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700"
                 />
-                {processing && <p className="mt-3 text-sm font-medium text-emerald-600">Membaca isi PDF dengan OCR...</p>}
+                {processing && (
+                  <p className="mt-3 text-sm font-medium text-emerald-600">
+                    Membaca isi PDF dengan OCR...
+                  </p>
+                )}
               </div>
             )}
 
-            {activeTool === 'manual' && (
-              <form onSubmit={handleManualSubmit} className="p-6 mb-6 space-y-4 bg-white border shadow rounded-xl">
-                <h4 className="font-bold text-slate-800">Kalkulator &amp; Klaim Manual (Anti-Sabotase)</h4>
+            {activeTool === "manual" && (
+              <form
+                onSubmit={handleManualSubmit}
+                className="p-6 mb-6 space-y-4 bg-white border shadow rounded-xl"
+              >
+                <h4 className="font-bold text-slate-800">
+                  Kalkulator &amp; Klaim Manual (Anti-Sabotase)
+                </h4>
                 <div>
-                  <label className="block mb-1 text-xs font-semibold text-slate-600">Nama Kegiatan / Sertifikat</label>
+                  <label className="block mb-1 text-xs font-semibold text-slate-600">
+                    Nama Kegiatan / Sertifikat
+                  </label>
                   <input
                     type="text"
                     required
@@ -502,14 +684,16 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div>
-                    <label className="block mb-1 text-xs font-semibold text-slate-600">1. Kategori Kegiatan</label>
+                    <label className="block mb-1 text-xs font-semibold text-slate-600">
+                      1. Kategori Kegiatan
+                    </label>
                     <select
                       required
                       value={manualKategori}
                       onChange={(e) => {
                         setManualKategori(e.target.value);
-                        setManualTingkat('');
-                        setManualPeran('');
+                        setManualTingkat("");
+                        setManualPeran("");
                       }}
                       className="w-full px-3 py-2 text-sm bg-white border rounded-lg"
                     >
@@ -523,14 +707,16 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                   </div>
 
                   <div>
-                    <label className="block mb-1 text-xs font-semibold text-slate-600">2. Tingkat</label>
+                    <label className="block mb-1 text-xs font-semibold text-slate-600">
+                      2. Tingkat
+                    </label>
                     <select
                       required
                       disabled={!manualKategori}
                       value={manualTingkat}
                       onChange={(e) => {
                         setManualTingkat(e.target.value);
-                        setManualPeran('');
+                        setManualPeran("");
                       }}
                       className="w-full px-3 py-2 text-sm bg-white border rounded-lg disabled:bg-slate-100"
                     >
@@ -544,7 +730,9 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                   </div>
 
                   <div>
-                    <label className="block mb-1 text-xs font-semibold text-slate-600">3. Sebagai Apa (Peran/Jabatan)</label>
+                    <label className="block mb-1 text-xs font-semibold text-slate-600">
+                      3. Sebagai Apa (Peran/Jabatan)
+                    </label>
                     <select
                       required
                       disabled={!manualTingkat}
@@ -564,7 +752,8 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
 
                 {selectedRuleManual && (
                   <div className="p-3 text-sm text-purple-900 border border-purple-200 rounded-lg bg-purple-50">
-                    Estimasi Nilai Didapat: <strong>{selectedRuleManual.bobot} Poin SKKM</strong>
+                    Estimasi Nilai Didapat:{" "}
+                    <strong>{selectedRuleManual.bobot} Poin SKKM</strong>
                   </div>
                 )}
 
@@ -585,7 +774,9 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                   disabled={processing}
                   className="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold"
                 >
-                  {processing ? 'Memvalidasi Bukti...' : 'Validasi & Simpan Poin'}
+                  {processing
+                    ? "Memvalidasi Bukti..."
+                    : "Validasi & Simpan Poin"}
                 </button>
               </form>
             )}
@@ -593,7 +784,9 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
         ) : (
           /* TAB ARSIP > DOCUMENT */
           <div className="p-6 bg-white border shadow-sm rounded-xl">
-            <h3 className="mb-4 text-lg font-bold text-slate-800">Arsip &gt; Document Sertifikat Saya</h3>
+            <h3 className="mb-4 text-lg font-bold text-slate-800">
+              Arsip &gt; Document Sertifikat Saya
+            </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead className="bg-slate-100 text-slate-600">
@@ -611,22 +804,28 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                     <tr key={item.id}>
                       <td className="p-3 font-medium">{item.nama_kegiatan}</td>
                       <td className="p-3 text-xs text-slate-500">
-                        {item.kategori ? `${item.kategori} (${item.tingkat} - ${item.peran})` : 'Menunggu klasifikasi'}
+                        {item.kategori
+                          ? `${item.kategori} (${item.tingkat} - ${item.peran})`
+                          : "Menunggu klasifikasi"}
                       </td>
-                      <td className="p-3 text-xs uppercase">{item.metode_input}</td>
-                      <td className="p-3 font-bold text-blue-600">+{item.bobot}</td>
+                      <td className="p-3 text-xs uppercase">
+                        {item.metode_input}
+                      </td>
+                      <td className="p-3 font-bold text-blue-600">
+                        +{item.bobot}
+                      </td>
                       <td className="p-3">
-                        {item.status === 'disetujui' && (
+                        {item.status === "disetujui" && (
                           <span className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-emerald-100 text-emerald-700">
                             <CheckCircle className="w-3 h-3" /> Valid
                           </span>
                         )}
-                        {item.status === 'menunggu_verifikasi' && (
+                        {item.status === "menunggu_verifikasi" && (
                           <span className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-amber-100 text-amber-700">
                             <Clock className="w-3 h-3" /> Cek Verifikator
                           </span>
                         )}
-                        {item.status === 'ditolak' && (
+                        {item.status === "ditolak" && (
                           <span className="inline-flex items-center gap-1 px-2 py-1 text-xs text-red-700 bg-red-100 rounded">
                             <AlertCircle className="w-3 h-3" /> Ditolak
                           </span>
@@ -634,7 +833,12 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                       </td>
                       <td className="p-3">
                         {item.file_url && (
-                          <a href={item.file_url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline">
+                          <a
+                            href={item.file_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs text-blue-600 underline"
+                          >
                             Lihat File
                           </a>
                         )}
