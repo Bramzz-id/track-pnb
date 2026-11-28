@@ -446,14 +446,14 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
       {/* Navbar dengan Logo TrackPNB */}
       <nav className="flex items-center justify-between px-6 py-3.5 text-white bg-slate-900">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 overflow-hidden rounded-lg flex items-center justify-center shrink-0">
+          <div className="flex items-center justify-center w-12 h-12 overflow-hidden rounded-lg shrink-0">
             <img
               src="/logo track pnb.jpeg"
               alt="Logo TrackPNB"
               className="object-cover w-full h-full scale-150 mix-blend-lighten"
             />
           </div>
-          <span className="text-xl font-bold tracking-tight">TrackAgus</span>
+          <span className="text-xl font-bold tracking-tight">TrackPNB</span>
           <span className="ml-1 text-xs bg-blue-600 px-2.5 py-0.5 rounded-md font-medium">
             {profile.nama} ({profile.nim})
           </span>
