@@ -468,7 +468,7 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                 : "text-slate-300 hover:text-white"
             }`}
           >
-            Dashboard
+            Beranda
           </button>
           <button
             onClick={() => setActiveTab("arsip")}
