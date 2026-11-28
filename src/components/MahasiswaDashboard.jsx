@@ -453,7 +453,7 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
               className="object-cover w-full h-full scale-150 mix-blend-lighten"
             />
           </div>
-          <span className="text-xl font-bold tracking-tight">TrackPNB</span>
+          <span className="text-xl font-bold tracking-tight">TrackAgus</span>
           <span className="ml-1 text-xs bg-blue-600 px-2.5 py-0.5 rounded-md font-medium">
             {profile.nama} ({profile.nim})
           </span>
