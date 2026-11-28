@@ -319,6 +319,76 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
     .sort((a, b) => b.bobot - a.bobot);
   const selectedRuleManual = filteredPeran.find((a) => a.peran === manualPeran);
 
+  const [ocrAutoStatus, setOcrAutoStatus] = useState("");
+  const [cachedOcrText, setCachedOcrText] = useState("");
+
+  const handleFileAutoDetect = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (isDuplicateFile(file)) {
+      alert("Ditolak: Anda sudah pernah mengupload file ini sebelumnya!");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size < 5000) {
+      alert("File sertifikat tidak valid atau terlalu kecil.");
+      e.target.value = "";
+      return;
+    }
+
+    setManualFile(file);
+    setProcessing(true);
+    setOcrAutoStatus("Memindai isi sertifikat dengan OCR...");
+
+    try {
+      const rawText =
+        file.type === "application/pdf"
+          ? await extractTextFromPDF(file)
+          : await extractTextFromImage(file);
+
+      if (isDuplicateOcrText(rawText)) {
+        alert(
+          "Ditolak: Isi sertifikat ini sudah pernah Anda upload sebelumnya!",
+        );
+        setManualFile(null);
+        setOcrAutoStatus("");
+        e.target.value = "";
+        setProcessing(false);
+        return;
+      }
+
+      setCachedOcrText(rawText);
+
+      // Isi otomatis nama kegiatan dari nama file jika masih kosong
+      if (!manualKegiatan.trim()) {
+        setManualKegiatan(file.name.replace(/\.[^/.]+$/, ""));
+      }
+
+      // Coba cocokkan otomatis dengan aturan SKKM
+      const matchedRule = matchOcrWithRules(rawText, aturanList);
+      if (matchedRule) {
+        setManualKategori(matchedRule.kategori);
+        setManualTingkat(matchedRule.tingkat);
+        setManualPeran(matchedRule.peran);
+        setOcrAutoStatus(
+          `OCR Terdeteksi Otomatis: ${matchedRule.kategori} — ${matchedRule.tingkat} (${matchedRule.peran} / +${matchedRule.bobot} Poin). Silakan cek lalu klik Simpan.`,
+        );
+      } else {
+        setOcrAutoStatus(
+          "Pola otomatis belum terbaca penuh oleh OCR. Silakan pilih Kategori, Tingkat, dan Peran secara manual di bawah.",
+        );
+      }
+    } catch (err) {
+      setOcrAutoStatus(
+        "Gagal membaca teks otomatis, silakan isi pilihan secara manual.",
+      );
+    } finally {
+      setProcessing(false);
+    }
+  };
+
   const handleManualSubmit = async (e) => {
     e.preventDefault();
     if (!selectedRuleManual || !manualFile) {
@@ -411,7 +481,7 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
           tingkat: selectedRuleManual.tingkat,
           peran: selectedRuleManual.peran,
           bobot: selectedRuleManual.bobot,
-          metode_input: "manual",
+          metode_input: "upload_ocr",
           file_url: fileUrl,
           raw_ocr_text: rawText,
           status: "disetujui",
@@ -468,7 +538,7 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                 : "text-slate-300 hover:text-white"
             }`}
           >
-            Beranda
+            Dashboard
           </button>
           <button
             onClick={() => setActiveTab("arsip")}
@@ -561,11 +631,11 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
 
         {activeTab === "hero" ? (
           <>
-            {/* HERO MENU: 3 OPSI UTAMA */}
+            {/* HERO MENU: 2 OPSI UTAMA */}
             <h3 className="mb-3 text-lg font-bold text-slate-800">
               Pilih Metode Input Sertifikat SKKM
             </h3>
-            <div className="grid grid-cols-1 gap-4 mb-8 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 mb-8 md:grid-cols-2">
               <button
                 onClick={startCamera}
                 className="p-6 text-left transition bg-white border-2 border-transparent shadow-sm hover:border-blue-600 rounded-xl"
@@ -581,28 +651,17 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
               </button>
 
               <button
-                onClick={() => setActiveTool("pdf")}
+                onClick={() => setActiveTool("upload_klaim")}
                 className="p-6 text-left transition bg-white border-2 border-transparent shadow-sm hover:border-emerald-600 rounded-xl"
               >
                 <FileUp className="w-8 h-8 mb-3 text-emerald-600" />
-                <h4 className="font-bold text-slate-800">2. Upload File PDF</h4>
-                <p className="mt-1 text-xs text-slate-500">
-                  Unggah e-sertifikat format PDF untuk ekstraksi poin otomatis
-                  &amp; simpan ke arsip.
-                </p>
-              </button>
-
-              <button
-                onClick={() => setActiveTool("manual")}
-                className="p-6 text-left transition bg-white border-2 border-transparent shadow-sm hover:border-purple-600 rounded-xl"
-              >
-                <Calculator className="w-8 h-8 mb-3 text-purple-600" />
                 <h4 className="font-bold text-slate-800">
-                  3. Kalkulator Manual
+                  2. Upload Sertifikat &amp; Klaim Poin (OCR + Manual)
                 </h4>
                 <p className="mt-1 text-xs text-slate-500">
-                  Pilih kategori, tingkat, dan peran secara manual disertai
-                  unggah file sertifikat asli.
+                  Unggah file PDF/gambar sertifikat untuk deteksi poin otomatis
+                  atau pilih kategori secara manual dengan validasi
+                  anti-sabotase.
                 </p>
               </button>
             </div>
@@ -636,46 +695,49 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
               </div>
             )}
 
-            {activeTool === "pdf" && (
-              <div className="p-6 mb-6 bg-white border shadow rounded-xl">
-                <h4 className="mb-2 font-bold text-slate-800">
-                  Upload Sertifikat (Wajib Format PDF)
-                </h4>
-                <p className="mb-4 text-xs text-slate-500">
-                  Jika sertifikat masih berbentuk gambar (JPG/PNG), silakan
-                  konversi ke PDF terlebih dahulu.
-                </p>
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  disabled={processing}
-                  onChange={handlePdfUpload}
-                  className="block w-full text-sm font-semibold text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700"
-                />
-                {processing && (
-                  <p className="mt-3 text-sm font-medium text-emerald-600">
-                    Membaca isi PDF dengan OCR...
-                  </p>
-                )}
-              </div>
-            )}
-
-            {activeTool === "manual" && (
+            {activeTool === "upload_klaim" && (
               <form
                 onSubmit={handleManualSubmit}
                 className="p-6 mb-6 space-y-4 bg-white border shadow rounded-xl"
               >
-                <h4 className="font-bold text-slate-800">
-                  Kalkulator &amp; Klaim Manual (Anti-Sabotase)
-                </h4>
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-slate-800">
+                    Upload Sertifikat &amp; Kalkulator Klaim (OCR +
+                    Anti-Sabotase)
+                  </h4>
+                  <span className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-lg">
+                    Auto-OCR + Validasi Peran
+                  </span>
+                </div>
+
+                {/* Langkah 1: Upload File Dulu agar OCR Bisa Mengisi Otomatis */}
+                <div className="p-4 border-2 border-dashed rounded-xl border-slate-300 bg-slate-50">
+                  <label className="block mb-1 text-xs font-bold text-slate-700">
+                    1. Unggah File Sertifikat Asli (PDF atau Gambar JPG/PNG)
+                  </label>
+                  <input
+                    type="file"
+                    required
+                    accept=".pdf,image/*"
+                    disabled={processing}
+                    onChange={handleFileAutoDetect}
+                    className="block w-full text-sm font-medium text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-600 file:text-white hover:file:bg-emerald-700"
+                  />
+                  {ocrAutoStatus && (
+                    <p className="mt-2.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 px-3 py-2 rounded-lg">
+                      {ocrAutoStatus}
+                    </p>
+                  )}
+                </div>
+
                 <div>
                   <label className="block mb-1 text-xs font-semibold text-slate-600">
-                    Nama Kegiatan / Sertifikat
+                    2. Nama Kegiatan / Sertifikat
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: Seminar Nasional Teknologi Informasi 2026"
+                    placeholder="Otomatis terisi dari nama file atau ketik nama kegiatan..."
                     value={manualKegiatan}
                     onChange={(e) => setManualKegiatan(e.target.value)}
                     className="w-full px-3 py-2 text-sm border rounded-lg"
@@ -685,7 +747,7 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div>
                     <label className="block mb-1 text-xs font-semibold text-slate-600">
-                      1. Kategori Kegiatan
+                      3. Kategori Kegiatan
                     </label>
                     <select
                       required
@@ -708,7 +770,7 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
 
                   <div>
                     <label className="block mb-1 text-xs font-semibold text-slate-600">
-                      2. Tingkat
+                      4. Tingkat
                     </label>
                     <select
                       required
@@ -731,7 +793,7 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
 
                   <div>
                     <label className="block mb-1 text-xs font-semibold text-slate-600">
-                      3. Sebagai Apa (Peran/Jabatan)
+                      5. Sebagai Apa (Peran/Jabatan)
                     </label>
                     <select
                       required
@@ -751,31 +813,19 @@ export default function MahasiswaDashboard({ profile, onLogout }) {
                 </div>
 
                 {selectedRuleManual && (
-                  <div className="p-3 text-sm text-purple-900 border border-purple-200 rounded-lg bg-purple-50">
+                  <div className="p-3 text-sm border rounded-lg text-emerald-900 border-emerald-200 bg-emerald-50">
                     Estimasi Nilai Didapat:{" "}
                     <strong>{selectedRuleManual.bobot} Poin SKKM</strong>
                   </div>
                 )}
 
-                <div>
-                  <label className="block mb-1 text-xs font-semibold text-slate-600">
-                    Lampiran File Sertifikat Asli (Wajib untuk Validasi)
-                  </label>
-                  <input
-                    type="file"
-                    required
-                    accept=".pdf,image/*"
-                    onChange={(e) => setManualFile(e.target.files[0])}
-                    className="block w-full text-sm"
-                  />
-                </div>
-
                 <button
-                  disabled={processing}
-                  className="bg-purple-600 hover:bg-purple-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold"
+                  type="submit"
+                  disabled={processing || !manualFile}
+                  className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-lg text-sm font-semibold"
                 >
                   {processing
-                    ? "Memvalidasi Bukti..."
+                    ? "Memproses & Memvalidasi..."
                     : "Validasi & Simpan Poin"}
                 </button>
               </form>
